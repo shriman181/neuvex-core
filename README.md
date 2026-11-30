@@ -6,7 +6,7 @@ The core of [Neuvex](https://neuvex.cloud): infrastructure that lets AI coding a
 
 Every Neuvex database is a [Neon](https://neon.com) project or branch (Neon is part of Databricks): one Neon project for the control plane, one per vendor, and a Neon branch for every pull request and every agent sandbox. The Workers run on Cloudflare.
 
-**Status.** In production: the control plane, the gateway with its audit log, a Neon branch per pull request, and the Playground. Built and merged: a Neon project per vendor with a schema-only fixtures branch. Next: each vendor's audit log in its own project, then agent sandboxes, publish and rollback.
+**Status.** In production: the control plane, the gateway with its audit log, a Neon branch per pull request, and the Playground. Built and merged: a Neon project per vendor with a schema-only fixtures branch. Next: the Neuvex Console at app.neuvex.cloud, where software companies sign in and set what AI agents may do. Its spec is [PRODUCT.md](PRODUCT.md).
 
 ## Control plane
 
