@@ -25,6 +25,8 @@ export interface AuditEvent {
   detail: string | undefined;
   scopes: string[];
   redactedFields: string[];
+  /** Top-level fields the caller asked for; empty when it asked for everything. */
+  requestedFields: string[];
   latencyMs: number;
 }
 
@@ -141,8 +143,9 @@ export function createStore(db: Db): Store {
         q(
           `INSERT INTO audit.events (
              vendor_id, request_id, session_id, end_user_ref, primitive, action,
-             contract_version, decision, reason, detail, scopes, redacted_fields, latency_ms)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+             contract_version, decision, reason, detail, scopes, redacted_fields, latency_ms,
+             key_id, requested_fields)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           e.vendorId,
           e.requestId,
           e.sessionId ?? null,
@@ -156,6 +159,8 @@ export function createStore(db: Db): Store {
           e.scopes,
           e.redactedFields,
           e.latencyMs,
+          keyId,
+          e.requestedFields,
         ),
         q(
           `INSERT INTO control.usage_daily (vendor_id, day, primitive_calls)

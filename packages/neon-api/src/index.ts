@@ -216,6 +216,16 @@ export function createNeonApi(options: NeonApiOptions) {
       }
     },
 
+    /** Deletes a whole project and every branch in it. A project already gone is fine. */
+    async deleteProject(projectId: string): Promise<void> {
+      try {
+        await request("DELETE", `/projects/${enc(projectId)}`);
+      } catch (err) {
+        if (err instanceof NeonApiError && err.status === 404) return;
+        throw err;
+      }
+    },
+
     /** A connection string for one role on one branch. */
     async connectionUri(
       projectId: string,

@@ -1,0 +1,38 @@
+{
+  "name": "@neuvex/console",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Neuvex Console at app.neuvex.cloud: sign in, connect an app, publish contracts, manage keys and read the audit log.",
+  "scripts": {
+    "build": "vite build",
+    "preview": "vite build && tsx scripts/preview.mts",
+    "test": "vitest run",
+    "test:browser": "node test/browser.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p test",
+    "deploy": "vite build && wrangler pages deploy dist --project-name neuvex-console --branch main"
+  },
+  "dependencies": {
+    "@neuvex/contracts": "*",
+    "@neuvex/crypto": "*",
+    "@neuvex/neon-api": "*",
+    "@neuvex/provisioner": "*",
+    "@neuvex/sql": "*",
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261107.1",
+    "@electric-sql/pglite": "^0.5.15",
+    "@neuvex/db": "*",
+    "@neuvex/gateway": "*",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.65.2",
+    "vite": "^8.4.1",
+    "wrangler": "^4.158.0"
+  }
+}

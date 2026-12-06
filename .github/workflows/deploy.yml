@@ -1,9 +1,9 @@
 name: Deploy
 
-# Deploys the gateway and the Playground to Cloudflare after changes reach main, in
-# order: migrations on Neon first (so no Worker goes live ahead of the database objects
-# it calls), then the gateway, then the Playground, which calls the gateway. Smoke tests
-# check each live Worker, including its connection to Neon.
+# Deploys the gateway, the Playground and the Console to Cloudflare after changes reach
+# main, in order: migrations on Neon first (so nothing goes live ahead of the database
+# objects it calls), then the gateway, then the Playground and the Console, which call
+# the gateway. Smoke tests check each, including its connection to Neon.
 
 on:
   push:
@@ -11,9 +11,8 @@ on:
     paths:
       - "apps/gateway/**"
       - "apps/playground/**"
-      - "packages/contracts/**"
-      - "packages/sql/**"
-      - "packages/db/migrations/**"
+      - "apps/console/**"
+      - "packages/**"
       - "package-lock.json"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
@@ -173,3 +172,106 @@ jobs:
           curl -fsS "$PLAYGROUND_URL/api/audit" > /tmp/audit.json
           grep -q '"audit.events' /tmp/audit.json || { cat /tmp/audit.json; echo "::error::The audit summary didn't come back from Neon."; exit 1; }
           echo "### Playground live: $PLAYGROUND_URL" >> "$GITHUB_STEP_SUMMARY"
+
+  console:
+    needs: gateway
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROJECT: neuvex-console
+      DOMAIN: app.neuvex.cloud
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check the Console's secrets are set
+        env:
+          DATABASE_URL: ${{ secrets.CONSOLE_DATABASE_URL }}
+          CONSOLE_SECRET: ${{ secrets.CONSOLE_SECRET }}
+        run: |
+          missing=""
+          [ -z "$DATABASE_URL" ] && missing="$missing CONSOLE_DATABASE_URL"
+          [ -z "$CONSOLE_SECRET" ] && missing="$missing CONSOLE_SECRET"
+          if [ -n "$missing" ]; then
+            echo "::error::Add these repository secrets (README, Console), then rerun Deploy:$missing"
+            exit 1
+          fi
+
+      - name: Build the screens
+        run: npm run build -w @neuvex/console
+
+      # Cloudflare's dashboard no longer creates Pages projects, so the first deploy
+      # makes it. Needs the API token to have Account > Cloudflare Pages > Edit.
+      - name: Create the Pages project (first deploy only)
+        working-directory: apps/console
+        run: |
+          if npx wrangler pages project list 2>/dev/null | grep -q " $PROJECT "; then
+            echo "Pages project $PROJECT exists."
+          else
+            npx wrangler pages project create "$PROJECT" --production-branch main || {
+              echo "::error::Couldn't create the Pages project. Give the CLOUDFLARE_API_TOKEN the 'Account > Cloudflare Pages > Edit' permission (README, Console), then rerun."
+              exit 1
+            }
+          fi
+
+      # Only secrets that are set are sent, so Google, GitHub or Neon projects can be
+      # switched on later without changing this file.
+      - name: Set the Console's secrets
+        working-directory: apps/console
+        env:
+          DATABASE_URL: ${{ secrets.CONSOLE_DATABASE_URL }}
+          CONSOLE_SECRET: ${{ secrets.CONSOLE_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
+          NEON_ORG_API_KEY: ${{ secrets.NEON_ORG_API_KEY }}
+          NEON_ORG_ID: ${{ secrets.NEON_ORG_ID }}
+          PROVISIONER_DATABASE_URL: ${{ secrets.PROVISIONER_DATABASE_URL }}
+          VENDOR_DB_KEY: ${{ secrets.VENDOR_DB_KEY }}
+        run: |
+          node -e '
+            const names = ["DATABASE_URL","CONSOLE_SECRET","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GITHUB_CLIENT_ID","GITHUB_CLIENT_SECRET","NEON_ORG_API_KEY","NEON_ORG_ID","PROVISIONER_DATABASE_URL","VENDOR_DB_KEY"];
+            const out = {};
+            for (const n of names) if (process.env[n]) out[n] = process.env[n];
+            require("fs").writeFileSync("/tmp/console-secrets.json", JSON.stringify(out));
+            console.log("Setting:", Object.keys(out).join(", "));
+          '
+          npx wrangler pages secret bulk /tmp/console-secrets.json --project-name "$PROJECT"
+          rm -f /tmp/console-secrets.json
+
+      - name: Deploy the Console
+        working-directory: apps/console
+        run: npx wrangler pages deploy dist --project-name "$PROJECT" --branch main --commit-dirty=true
+
+      # app.neuvex.cloud is a CNAME at Hostinger pointing at neuvex-console.pages.dev
+      # (README, Console). Adding the domain here is safe to repeat.
+      - name: Attach app.neuvex.cloud
+        run: |
+          curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/domains" \
+            -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "content-type: application/json" \
+            -d "{\"name\":\"$DOMAIN\"}" | head -c 600; echo
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/domains/$DOMAIN" \
+            -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" | node -e '
+              let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+                try { const r = JSON.parse(s).result; console.log(`Domain ${r.name}: ${r.status}${r.verification_data?.error_message ? " (" + r.verification_data.error_message + ")" : ""}`); }
+                catch { console.log(s.slice(0, 400)); }
+              });'
+
+      # The Console must answer from Neon (as neuvex_console) and reach the gateway.
+      - name: Smoke test
+        run: |
+          url="https://$PROJECT.pages.dev"
+          curl -fsS --retry 6 --retry-all-errors --retry-delay 5 "$url/" | grep -q "Neuvex Console"
+          curl -sS --retry 6 --retry-all-errors --retry-delay 5 "$url/api/health" | tee /tmp/health.json; echo
+          grep -q '"database":true' /tmp/health.json || { echo "::error::The Console can't reach Neon. Check CONSOLE_DATABASE_URL (role neuvex_console, pooled address) and that migration 0007 ran."; exit 1; }
+          grep -q '"gateway":true' /tmp/health.json || { echo "::error::The Console can't reach the gateway through its service binding."; exit 1; }
+          echo "### Console live: $url (and https://$DOMAIN once its CNAME is in place)" >> "$GITHUB_STEP_SUMMARY"
