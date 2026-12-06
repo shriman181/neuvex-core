@@ -117,6 +117,7 @@ describe("gateway", () => {
       contractVersion: 3,
       endUserRef: "user_42",
       redactedFields: ["from.email"],
+      requestedFields: [],
     });
   });
 
@@ -125,7 +126,7 @@ describe("gateway", () => {
     const res = await call({ primitive: "email.list_messages", action: "read", fields: ["id", "body"] });
     expect(res.body).toMatchObject({ decision: "denied", reason: "field_denied", contract_version: 3 });
     expect(res.body.data).toBeUndefined();
-    expect(calls[0]?.event).toMatchObject({ decision: "denied", reason: "field_denied" });
+    expect(calls[0]?.event).toMatchObject({ decision: "denied", reason: "field_denied", requestedFields: ["id", "body"] });
   });
 
   it("denies actions outside the contract", async () => {

@@ -1,0 +1,16 @@
+# Cloudflare Pages project for the Neuvex Console (app.neuvex.cloud).
+# The screens are static files in dist/; /api/* runs in functions/api/[[route]].ts.
+#
+# Secrets are never in this file. The deploy workflow sets them with
+# `wrangler pages secret bulk` from the GitHub repository secrets (README, Console).
+name = "neuvex-console"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+[vars]
+GATEWAY_PUBLIC_URL = "https://neuvex-gateway.neuvex.workers.dev"
+
+# Calls the gateway Worker directly, without a public network hop.
+[[services]]
+binding = "GATEWAY"
+service = "neuvex-gateway"

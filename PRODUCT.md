@@ -1,10 +1,13 @@
 # Neuvex — product spec (release 1: the Console)
 
-Status: draft for the founders' approval, 30 Nov 2026. Website: https://neuvex.cloud. App: https://app.neuvex.cloud
+Status: approved 6 Dec 2026 (drafted 30 Nov); release 1 built in this repo. Website: https://neuvex.cloud. App: https://app.neuvex.cloud
 (this repo, `apps/console`). Live demo: the [Playground](https://neuvex-playground.neuvex.workers.dev).
 
 **Decisions.**
-- **Sign-in:** Google and GitHub only, through Neon's managed Better Auth, with no passwords.
+- **Sign-in:** Google and GitHub only, with no passwords. The Console runs the OAuth sign-in itself and keeps
+  people, sign-ins and sessions in the control plane on Neon (`console` schema). *Changed from Neon's managed
+  Better Auth on 6 Dec 2026:* Neon Auth keeps its session cookie on Neon's own domain, which Safari blocks for an
+  app on app.neuvex.cloud, so Safari users couldn't stay signed in.
 - **Email:** none in this release. Invites are links you copy.
 - **Neon projects:** one per workspace, created when the workspace is created. The Inboxly sample needs no project of its own.
 - **Calls to the vendor's API:** Neuvex makes none in this release and stores no credentials for it.
@@ -34,9 +37,9 @@ Releases 2 and 3 each get their own section in this file, agreed before work on 
 ## Modules
 
 ### 1. Sign-in and accounts
-- Sign in with Google or GitHub. Neon's managed Better Auth runs the sign-in on the `neuvex-control`
-  project. Users and sessions live in that database's `neon_auth` schema, and every branch has its own users,
-  so tests and previews never touch real accounts.
+- Sign in with Google or GitHub. The Console runs the OAuth flow and stores people, their sign-in identities and
+  sessions (as SHA-256 hashes) in `console.users`, `console.identities` and `console.sessions` on the
+  `neuvex-control` project. A Google and a GitHub account with the same verified email are one person.
 - "Sign out" on every page.
 - **Account page:** name and email (from Google or GitHub), and the workspaces you belong to.
 - **Export my data** downloads a JSON file. **Delete my account** is refused while you are the only owner of a
@@ -187,18 +190,22 @@ Releases 2 and 3 each get their own section in this file, agreed before work on 
 
 ## How it runs
 
-- **One Worker:** `apps/console` is a single Cloudflare Worker at app.neuvex.cloud. It serves the React app
-  as static assets and the API (Hono) under `/api`.
-- **Database:** the Console reaches the control plane on Neon through its own database role, with
+- **One Pages project:** `apps/console` is a Cloudflare Pages project (`neuvex-console`) at app.neuvex.cloud. It
+  serves the React app as static files and the API (Hono) under `/api` from a Pages Function. Pages lets
+  app.neuvex.cloud be a CNAME at Hostinger, so neuvex.cloud's DNS and email stay where they are.
+- **Database:** the Console reaches the control plane on Neon as `neuvex_console` (migration 0007), with
   row-level security per workspace, the same way the gateway does.
+- **Audit:** the gateway now also records each call's key and requested fields (`audit.events.key_id`,
+  `requested_fields`), so the explorer can show the key prefix.
 - **Test bench:** it calls the gateway through a service binding, as the Playground does.
-- **Provisioning:** workspaces are provisioned with the existing provisioner. The Neon organisation API key
-  is a secret of the Console Worker.
-- **Tests:** unit tests for the OpenAPI import, draft contracts and roles. API checks run against the local
-  stand-in sign-in on PGlite. A Chrome test covers the main workflows at desktop and phone sizes, with
+- **Provisioning:** workspaces are provisioned with the existing provisioner, in the background after the
+  workspace is created; it resumes where it stopped if interrupted. The Neon organisation API key is a secret of
+  the Console. A workspace works fully while its Neon project is being created.
+- **Tests:** the twelve acceptance checks as API tests against the stand-in sign-in on PGlite, with the real
+  gateway code, plus the Google and GitHub callbacks against stubbed providers. A Chrome test covers the main workflows at desktop and phone sizes, with
   screenshots. All of these run in CI on every pull request.
-- **Deploy:** `deploy.yml` gains a Console job after the gateway job. New migrations ship the way they do
-  today.
+- **Deploy:** `deploy.yml` gains a Console job after the gateway job: build, secrets, `wrangler pages deploy`,
+  attach app.neuvex.cloud, smoke test. New migrations ship the way they do today.
 
 ## Not in this release
 

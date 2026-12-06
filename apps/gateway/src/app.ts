@@ -140,7 +140,7 @@ async function check(request: Request, deps: Deps): Promise<Response> {
   const keyRecord = await authorize(key, CHECK_SCOPE, deps, timer, requestId);
   if (keyRecord instanceof Response) return keyRecord;
 
-  const audit = (e: Omit<AuditEvent, "vendorId" | "requestId" | "sessionId" | "endUserRef" | "primitive" | "action" | "scopes" | "latencyMs">) =>
+  const audit = (e: Omit<AuditEvent, "vendorId" | "requestId" | "sessionId" | "endUserRef" | "primitive" | "action" | "scopes" | "requestedFields" | "latencyMs">) =>
     deps.waitUntil(
       deps.store
         .recordCall(
@@ -152,6 +152,7 @@ async function check(request: Request, deps: Deps): Promise<Response> {
             primitive: body.primitive,
             action: body.action,
             scopes: keyRecord.scopes,
+            requestedFields: body.fields ?? [],
             latencyMs: Math.max(0, Math.round(now() - started)),
             ...e,
           },

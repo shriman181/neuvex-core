@@ -2,7 +2,7 @@
 
 The core of [Neuvex](https://neuvex.cloud): infrastructure that lets AI coding agents safely customize the software people use, while the software company keeps control of its data and logic.
 
-**Try it live: [Neuvex Playground](https://neuvex-playground.neuvex.workers.dev).** Play an AI agent against the real gateway. Contracts come from Neon Postgres, the data you get back is cut down and redacted, and every decision lands in an append-only audit log in Neon.
+**Use it: [Neuvex Console](https://app.neuvex.cloud)**, sign in with Google or GitHub. **Try it without signing in: [Neuvex Playground](https://neuvex-playground.neuvex.workers.dev).** Play an AI agent against the real gateway. Contracts come from Neon Postgres, the data you get back is cut down and redacted, and every decision lands in an append-only audit log in Neon.
 
 Every Neuvex database is a [Neon](https://neon.com) project or branch (Neon is part of Databricks): one Neon project for the control plane, one per vendor, and a Neon branch for every pull request and every agent sandbox. The Workers run on Cloudflare.
 
@@ -127,6 +127,43 @@ A public page (`apps/playground`) where anyone can play an AI agent for Inboxly,
 - Every request uses the fixed end-user reference `playground_visitor`, and the audit panel shows only fixed-shape fields, so nothing a visitor types is shown to anyone else.
 - `npm run playground:preview` runs the whole thing locally (page, Playground and gateway code, every migration) on in-memory Postgres at `http://localhost:8790`.
 
+## Console
+
+The web app at **https://app.neuvex.cloud** (`apps/console`), where a software company's team signs in and runs Neuvex. The spec is [PRODUCT.md](PRODUCT.md).
+
+- **Sign-in:** Google or GitHub, no passwords. The Console runs the OAuth flow itself; people, sign-ins and sessions (hashed) are in the `console` schema on Neon. A Google and a GitHub account with the same verified email are one person.
+- **Workspaces:** one per vendor in `control.vendors`, with roles (owner, admin, developer, builder) and single-use invite links. Creating one starts its own Neon project through the provisioner, in the background; the workspace works fully meanwhile. Up to 3 per person in the beta.
+- **The Inboxly sample:** offered at first sign-in. Its three primitives and contracts match the Playground's, and its audit log starts with the Playground's scenarios run through the real gateway.
+- **Connect:** an OpenAPI 3.0/3.1 file (JSON or YAML, up to 1 MB) is read in the browser. Each ticked operation becomes a primitive with a draft contract that is safe by default: GET allows `read`, other actions start off, personal-looking fields are redacted and secret-looking fields denied. A re-import shows new, changed and removed operations and never changes a published contract.
+- **Contracts:** drafts are kept apart (`console.contract_drafts`) until published; publishing adds an immutable `control.contract_versions` row and records who and why (`console.publications`). The versions tab diffs any two.
+- **Test bench:** runs the live contract through the real gateway (service binding) with the workspace's test-bench key, derived from `CONSOLE_SECRET` so it is never stored, as end user `console_test_bench`. Drafts can be tried in the browser with the same rules engine, unaudited.
+- **Keys, audit, usage, activity:** keys shown once and stored as hashes; the audit explorer with filters, detail, CSV export (built in the browser) and daily checkpoints; usage this month; every change in `console.activity`.
+- **Isolation:** the Console connects as `neuvex_console`. Every workspace query runs under row-level security for that workspace. Someone who isn't a member gets "not found". The only cross-workspace reads are two owner-rights functions: a person's workspace list and an invite found by its token.
+
+It runs as a Cloudflare **Pages** project, `neuvex-console`: the screens are static files and `/api/*` is a Pages Function (Hono). Pages lets `app.neuvex.cloud` be a CNAME at Hostinger, so neuvex.cloud's DNS and email don't move.
+
+```bash
+npm run console:preview          # the whole Console on in-memory Postgres at http://localhost:8791, stand-in sign-in
+npm test -w @neuvex/console      # the release 1 acceptance checks against the API (PGlite + the real gateway code)
+npm run console:test:browser     # the main workflows in Chrome, desktop and phone, with screenshots
+```
+
+### Console: one-time setup
+
+Do these once, in this order, before merging the pull request that adds the Console. Migration 0007 and the Console deploy stop with a clear message if a step is missing.
+
+1. **The database role.** In the Neon Console, open `neuvex-control` → `production` → SQL Editor, signed in as `neondb_owner`, and run the `make_login` block from "One-time database setup" below with `SELECT pg_temp.make_login('neuvex_console');`. It prints `neuvex_console:<password>`. Build its connection string on production's **pooled** address (the same host as `GATEWAY_DATABASE_URL`, with `neuvex_console` and the new password) and save it as the `CONSOLE_DATABASE_URL` repository secret.
+2. **`CONSOLE_SECRET`.** Run `openssl rand -base64 32` and save the output as a repository secret. Don't change it later: it derives every workspace's test-bench key.
+3. **Google sign-in.** Google Cloud console → Google Auth Platform. Branding: app name Neuvex, support email founder@neuvex.cloud, home page https://neuvex.cloud, privacy https://app.neuvex.cloud/privacy, terms https://app.neuvex.cloud/terms, authorised domain `neuvex.cloud`. Audience: External, **published** (until it's published, only listed test users can sign in). Clients → Create client → Web application, with the redirect URI `https://app.neuvex.cloud/api/auth/google/callback`. Save the client ID and secret as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. **GitHub sign-in.** github.com/settings/developers → OAuth Apps → New OAuth App: name Neuvex, homepage https://neuvex.cloud, callback `https://app.neuvex.cloud/api/auth/github/callback`. Generate a client secret. Save them as `OAUTH_GITHUB_CLIENT_ID` and `OAUTH_GITHUB_CLIENT_SECRET` (GitHub doesn't allow secret names starting with `GITHUB_`).
+5. **Cloudflare token.** Cloudflare dashboard → My Profile → API Tokens → edit the token in `CLOUDFLARE_API_TOKEN` → add **Account → Cloudflare Pages → Edit** → save. The token value doesn't change.
+6. **The address.** At Hostinger, DNS for neuvex.cloud → add a CNAME record: name `app`, target `neuvex-console.pages.dev`, TTL 3600. Leave every other record as it is. The deploy attaches the domain in Cloudflare; the certificate follows within minutes of the record resolving.
+7. **Merge.** Deploy runs the migrations, the gateway, the Playground, then the Console, and smoke-tests it at `https://neuvex-console.pages.dev/api/health`.
+
+Neon projects per workspace use the four Provision vendor secrets (`NEON_ORG_API_KEY`, `NEON_ORG_ID`, `PROVISIONER_DATABASE_URL`, `VENDOR_DB_KEY`). Without them the Console works and says Neon projects aren't switched on yet.
+
+Check: `https://app.neuvex.cloud/api/health` returns `"ok":true` with `"database":true` and `"gateway":true`, and `"google"` and `"github"` true once their secrets are set.
+
 ## Layout
 
 ```
@@ -159,6 +196,13 @@ neuvex-core/
     public/                    the page (HTML, CSS, script, fonts)
     src/app.ts                 /api routes: demo key, rate limit, service binding to the gateway
     scripts/preview.mts        the whole Playground locally on in-memory Postgres
+  apps/console/                the Console at app.neuvex.cloud (Cloudflare Pages)
+    src/server/                the API: sign-in, workspaces, members, primitives, keys, audit (Hono)
+    src/web/                   the screens (React + Vite)
+    src/shared/                code both use: roles, the OpenAPI reader, the Inboxly sample
+    functions/api/             the Pages Function that serves /api/*
+    scripts/preview.mts        the whole Console locally on in-memory Postgres
+    test/                      API acceptance checks, and the Chrome test (browser.mjs)
   .github/workflows/
     ci.yml                     typecheck, tests and a Worker bundle on every PR
     db-preview.yml             a Neon branch per pull request, migrated and diffed
@@ -183,11 +227,12 @@ Roles were created with SQL, not in the Neon Console, so they get only the right
 | --- | --- | --- |
 | `neuvex_migrator` | CI | Create schemas; create and change tables in `control` |
 | `neuvex_gateway` | The gateway Worker | Read primitives and contracts, write audit events and usage, run audit maintenance. Always limited to one vendor by row-level security |
-| `neuvex_provisioner` | The Provision vendor workflow | Find a vendor by slug, read it, update only its provisioning columns, one vendor at a time |
+| `neuvex_provisioner` | The Provision vendor workflow and the Console | Find a vendor by slug, read it, update only its provisioning columns, one vendor at a time |
+| `neuvex_console` | The Console | Create, rename and delete vendors; manage their primitives, contract versions (add only) and keys; read their audit log; everything in the `console` schema. Always limited to one vendor by row-level security, except two owner-rights lookups |
 | `waitlist_writer` | The `neuvex-waitlist` Cloudflare Worker | Insert into `public.waitlist`, nothing else |
 | `neondb_owner` | People, in the Neon Console | Everything. Never put it in an app or CI |
 
-The roles' grants live in migrations (0003 for the gateway, 0005 for the provisioner). Only the roles themselves are made by hand.
+The roles' grants live in migrations (0003 for the gateway, 0005 for the provisioner, 0007 for the Console). Only the roles themselves are made by hand.
 
 ### One-time database setup (done 7 November 2026)
 
@@ -224,6 +269,8 @@ END $$;
 SELECT pg_temp.make_login('neuvex_provisioner');
 ```
 
+For the Console (before migration 0007), run the same block with `SELECT pg_temp.make_login('neuvex_console');` instead of the last line.
+
 `migrations/0000_baseline.sql` records this starting point.
 
 ## GitHub Actions secrets
@@ -234,13 +281,17 @@ SELECT pg_temp.make_login('neuvex_provisioner');
 | `NEON_PROJECT_ID` | `broad-heart-60441201` |
 | `MIGRATOR_DATABASE_URL` | `neuvex_migrator` on production's direct (non-pooled) address |
 | `GATEWAY_DATABASE_URL` | `neuvex_gateway` on production's pooled address. Becomes the Worker's `DATABASE_URL` secret on deploy |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API token from the "Edit Cloudflare Workers" template |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token from the "Edit Cloudflare Workers" template, plus Account → Cloudflare Pages → Edit for the Console |
 | `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account ID |
 | `NEON_ORG_API_KEY` | Neon **organization** API key (can create projects). Used only by Provision vendor |
 | `NEON_ORG_ID` | The Neon organization ID, `org-...` |
 | `PROVISIONER_DATABASE_URL` | `neuvex_provisioner` on production's pooled address |
 | `PLAYGROUND_KEY` | The Playground's demo key: `nvx_play_` plus 48 random hex characters (`echo "nvx_play_$(openssl rand -hex 24)"`). Deploy registers its hash for `inboxly-demo` |
 | `VENDOR_DB_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts vendor connection strings; the gateway gets the same key in part 2. Never change it without re-encrypting |
+| `CONSOLE_DATABASE_URL` | `neuvex_console` on production's pooled address. Becomes the Console's `DATABASE_URL` |
+| `CONSOLE_SECRET` | 32 random bytes, base64. Derives each workspace's test-bench key; don't change it |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google OAuth web client (Console setup, step 3) |
+| `OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET` | The GitHub OAuth app (Console setup, step 4) |
 
 ## How a database change ships
 
@@ -249,13 +300,14 @@ SELECT pg_temp.make_login('neuvex_provisioner');
 3. Open a pull request. **Database preview** runs the tests, creates `preview/pr-<n>` from production, runs the migrations there as `neuvex_migrator`, and comments the schema diff on the PR.
 4. Merge. **Database migrate (production)** applies the migration to production. The preview branch is deleted when the PR closes.
 
-## How the gateway and Playground ship
+## How the gateway, Playground and Console ship
 
 Merging changes to `apps/`, `packages/contracts`, `packages/sql` or the migrations runs **Deploy**, in order:
 
 1. **Migrate.** Apply pending migrations to production (sharing a lock with Database migrate), and register the Playground's demo key.
 2. **Gateway.** Typecheck, test, deploy with its `DATABASE_URL` secret, and smoke-test. A made-up key must get `401`, which proves the Worker can reach Neon as `neuvex_gateway`.
 3. **Playground.** Deploy with `PLAYGROUND_KEY`, then smoke-test. The page must load, and `/api/contracts` and `/api/audit` must come back from Neon through the gateway.
+4. **Console.** Build, create the Pages project on the first run, set its secrets from the repository secrets, deploy, attach app.neuvex.cloud, then smoke-test: `/api/health` must reach Neon as `neuvex_console` and the gateway through the service binding.
 
 To try it end to end, add the demo vendor and a key to production, then call the gateway:
 
@@ -294,4 +346,8 @@ For local work, copy `.env.example` to `.env` and point `DATABASE_URL` at the `d
 - **Migration 0003 fails with "neuvex_gateway has no USAGE on schema control".** Run the `WITH GRANT OPTION` line from the one-time setup as `neondb_owner`, then rerun the workflow.
 - **The Playground job fails at "Check the demo key is set".** Add the `PLAYGROUND_KEY` secret, then rerun Deploy.
 - **The Playground's smoke test gets 401 or 403 from `/api/contracts`.** The key isn't registered or lacks a scope: check the "Register the Playground's demo key" step in the migrate job.
+- **Migration 0007 fails with "The neuvex_console role does not exist".** Do step 1 of "Console: one-time setup", then rerun the workflow.
+- **The Console job fails at "Create the Pages project".** The Cloudflare token lacks Account → Cloudflare Pages → Edit (Console setup, step 5).
+- **Google says "redirect_uri_mismatch".** Sign in at https://app.neuvex.cloud, not the pages.dev address, and check the client's redirect URI matches Console setup, step 3 exactly.
+- **app.neuvex.cloud doesn't load but neuvex-console.pages.dev does.** The CNAME at Hostinger is missing or still propagating. Workers & Pages → neuvex-console → Custom domains shows its status.
 - **Deploy's gateway smoke test gets 500.** The Worker cannot query Neon: check `GATEWAY_DATABASE_URL` (role `neuvex_gateway`, pooled host) and that migration 0003 ran. Worker logs are under Workers & Pages, `neuvex-gateway`, Logs.

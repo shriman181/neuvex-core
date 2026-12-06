@@ -87,7 +87,10 @@ describe("store against the migrated database", () => {
       end_user_ref: "user_42",
       scopes: ["gateway:check", "email:read"],
       redacted_fields: ["from.email"],
+      requested_fields: [],
     });
+    const [key_row] = await rows("SELECT id FROM control.vendor_keys WHERE key_hash = $1", [await sha256Hex(KEY_A)]);
+    expect(event?.key_id).toBe(key_row?.id);
 
     const [usage] = await rows("SELECT primitive_calls::int AS n FROM control.usage_daily WHERE vendor_id = $1", [VENDOR_A]);
     expect(usage).toEqual({ n: 1 });

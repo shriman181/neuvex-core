@@ -6,3 +6,4 @@ node_modules/
 .DS_Store
 .wrangler/
 dist/
+apps/console/test/screenshots/

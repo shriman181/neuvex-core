@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Neuvex core: control plane, gateway and sandbox infrastructure on Neon Postgres.",
+  "description": "Neuvex core: control plane, gateway, Console and sandbox infrastructure on Neon Postgres.",
   "engines": {
     "node": ">=22"
   },
@@ -22,7 +22,9 @@
     "gateway:deploy": "npm run deploy -w @neuvex/gateway",
     "db:create-key": "npm run create-key -w @neuvex/db --",
     "db:ensure-key": "npm run ensure-key -w @neuvex/db --",
-    "playground:preview": "npm run preview -w @neuvex/playground"
+    "playground:preview": "npm run preview -w @neuvex/playground",
+    "console:preview": "npm run preview -w @neuvex/console",
+    "console:test:browser": "npm run build -w @neuvex/console && npm run test:browser -w @neuvex/console"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

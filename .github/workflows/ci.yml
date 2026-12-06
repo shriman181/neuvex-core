@@ -44,3 +44,21 @@ jobs:
       - name: Bundle the Playground Worker
         working-directory: apps/playground
         run: npx wrangler deploy --dry-run --outdir dist
+
+      - name: Build the Console and bundle its Pages Function
+        working-directory: apps/console
+        run: |
+          npm run build
+          npx wrangler pages functions build --outdir /tmp/console-functions
+
+      # The main workflows in Chrome, at desktop and phone sizes, on in-memory Postgres.
+      - name: Console in Chrome
+        run: npm run test:browser -w @neuvex/console
+
+      - name: Keep the Chrome screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-screenshots
+          path: apps/console/test/screenshots
+          if-no-files-found: ignore
