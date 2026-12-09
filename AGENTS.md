@@ -30,7 +30,9 @@ Run typecheck and tests before every PR.
 - Every app transaction starts with
   `SELECT set_config('app.vendor_id', '<vendor uuid>', true);`
   Row-level security relies on it. Never work around RLS.
-- Apps never connect as `neuvex_migrator` or Neon's admin role.
+- Each app uses its own login: the gateway `neuvex_gateway`, the Console
+  `neuvex_console` (pooled address), vendor provisioning `neuvex_provisioner`.
+  Apps never connect as `neuvex_migrator` or Neon's admin role.
 - `contract_versions` and `mold_versions` are immutable. Add a new version
   instead of editing one.
 - `audit.events` is append-only. Never update or delete audit rows.
